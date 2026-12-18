@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>3D 스카이 타워 오비</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    body {
+      overflow: hidden;
+      font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+      background: #4fc3f7;
+    }
+    canvas { display: block; }
+
+    /* 상단 HUD */
+    #hud {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      right: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+      z-index: 10;
+    }
+    .badge {
+      background: rgba(0, 0, 0, 0.55);
+      color: #fff;
+      padding: 8px 14px;
+      border-radius: 12px;
+      font-weight: 800;
+      font-size: 15px;
+      backdrop-filter: blur(4px);
+      border: 2px solid rgba(255,255,255,0.25);
+      text-shadow: 0 1px 2px rgba(0,0,0,0.6);
+    }
+    #hud-left { display: flex; gap: 8px; flex-wrap: wrap; }
+    #hud-right { display: flex; gap: 8px; pointer-events: auto; }
+    button.icon-btn {
+      background: rgba(0, 0, 0, 0.6);
+      color: #fff;
+      border: 2px solid rgba(255,255,255,0.35);
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button.icon-btn:active { transform: scale(0.95); }
+
+    /* 시작 / 클리어 오버레이 */
+    #overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 25, 45, 0.65);
+      backdrop-filter: blur(6px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      z-index: 20;
+      text-align: center;
+      padding: 20px;
+    }
+    #overlay h1 {
+      font-size: clamp(28px, 6vw, 48px);
+      margin-bottom: 12px;
+      text-shadow: 0 4px 0 #1e3a8a;
+    }
+    #overlay p {
+      font-size: 16px;
+      line-height: 1.6;
+      margin-bottom: 24px;
+      color: #e2e8f0;
+    }
+    #start-btn {
+      background: linear-gradient(135deg, #22c55e, #16a34a);
+      color: #fff;
+      border: 3px solid #dcfce7;
+      border-radius: 16px;
+      padding: 14px 36px;
+      font-size: 20px;
+      font-weight: 900;
+      cursor: pointer;
+      box-shadow: 0 6px 0 #14532d;
+      transition: transform 0.1s;
+    }
+    #start-btn:active { transform: translateY(4px); box-shadow: 0 2px 0 #14532d; }
+
+    /* 알림 토스트 */
+    #toast {
+      position: fixed;
+      top: 72px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(34, 197, 94, 0.92);
+      color: #fff;
+      padding: 10px 20px;
+      border-radius: 999px;
+      font-weight: 800;
+      font-size: 16px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s;
+      z-index: 15;
+    }
+    #toast.show { opacity: 1; }
+
+    /* 모바일 터치 컨트롤 */
+    #mobile-controls {
+      position: fixed;
+      bottom: 20px;
+      left: 20px;
+      right: 20px;
+      display: none;
+      justify-content: space-between;
+      align-items: flex-end;
+      pointer-events: none;
+      z-index: 12;
+    }
+    @media (pointer: coarse) {
+      #mobile-controls { display: flex; }
+    }
+    .dpad {
+      display: grid;
+      grid-template-columns: repeat(3, 52px);
+      grid-template-rows: repeat(2, 52px);
+      gap: 6px;
+      pointer-events: auto;
+    }
+    .touch-btn {
+      background: rgba(255, 255, 255, 0.28);
+      border: 2px solid rgba(255, 255, 255, 0.55);
+      border-radius: 14px;
+      color: #fff;
+      font-size: 20px;
+      font-weight: 900;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      backdrop-filter: blur(4px);
+    }
+    .touch-btn:active { background: rgba(255, 255, 255, 0.5); }
+    #btn-jump {
+      width: 78px;
+      height: 78px;
+      border-radius: 50%;
+      background: rgba(34, 197, 94, 0.65);
+      pointer-events: auto;
+      font-size: 16px;
+    }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <div id="hud-left">
+      <div class="badge" id="stage-badge">스테이지 1 / 5</div>
+      <div class="badge" id="death-badge">실수: 0</div>
+      <div class="badge" id="time-badge">00:00</div>
+    </div>
+    <div id="hud-right">
+      <button class="icon-btn" id="reset-btn">처음부터</button>
+      <button class="icon-btn" id="mute-btn">🔊 소리 ON</button>
+    </div>
+  </div>
+
+  <div id="toast">체크포인트 저장!</div>
+
+  <div id="overlay">
+    <h1>🌈 3D 스카이 타워 오비</h1>
+    <p>
+      <b>이동:</b> WASD / 방향키 &nbsp;|&nbsp; <b>점프:</b> Space<br />
+      <b>시점 회전:</b> 마우스 드래그 (모바일은 빈 화면 드래그)<br />
+      빨간 <b>용암 블록</b>을 피해 정상에 있는 <b>황금 왕관</b>을 차지하세요!
+    </p>
+    <button id="start-btn">게임 시작!</button>
+  </div>
+
+  <div id="mobile-controls">
+    <div class="dpad">
+      <div></div>
+      <button class="touch-btn" data-key="KeyW">▲</button>
+      <div></div>
+      <button class="touch-btn" data-key="KeyA">◀</button>
+      <button class="touch-btn" data-key="KeyS">▼</button>
+      <button class="touch-btn" data-key="KeyD">▶</button>
+    </div>
+    <button class="touch-btn" id="btn-jump" data-key="Space">점프</button>
+  </div>
+
+  <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+  <script>
+    // --- Web Audio API 사운드 ---
+    let audioCtx = null;
+    let muted = false;
+    function playTone(freq, endFreq, duration, type = 'sine', vol = 0.12) {
+      if (muted) return;
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+      if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, audioCtx.currentTime + duration);
+      gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + duration);
+    }
+    const sfx = {
+      jump: () => playTone(260, 520, 0.14, 'triangle', 0.12),
+      bounce: () => playTone(220, 880, 0.25, 'sine', 0.16),
+      checkpoint: () => {
+        playTone(523, 659, 0.12, 'triangle', 0.12);
+        setTimeout(() => playTone(784, 1046, 0.2, 'triangle', 0.12), 110);
+      },
+      oof: () => playTone(220, 90, 0.22, 'sawtooth', 0.14),
+      win: () => {
+        [523, 659, 784, 1046].forEach((f, i) =>
+          setTimeout(() => playTone(f, f * 1.05, 0.25, 'triangle', 0.15), i * 120)
+        );
+      }
+    };
+
+    // --- Three.js 기본 설정 ---
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x64b5f6);
+    scene.fog = new THREE.Fog(0x64b5f6, 35, 115);
+
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 200);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    document.body.appendChild(renderer.domElement);
+
+    // 조명
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x3b82f6, 0.85);
+    scene.add(hemiLight);
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
+    dirLight.position.set(25, 50, 20);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(1024, 1024);
+    dirLight.shadow.camera.near = 10;
+    dirLight.shadow.camera.far = 140;
+    const d = 45;
+    dirLight.shadow.camera.left = -d;
+    dirLight.shadow.camera.right = d;
+    dirLight.shadow.camera.top = d;
+    dirLight.shadow.camera.bottom = -d;
+    scene.add(dirLight);
+
+    // 둥둥 떠다니는 블록 구름
+    const cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 });
+    for (let i = 0; i < 20; i++) {
+      const group = new THREE.Group();
+      const parts = 2 + Math.floor(Math.random() * 3);
+      for (let j = 0; j < parts; j++) {
+        const mesh = new THREE.Mesh(
+          new THREE.BoxGeometry(3 + Math.random() * 4, 1.5, 2.5 + Math.random() * 3),
+          cloudMat
+        );
+        mesh.position.set((j - 1) * 2.5, Math.random() * 0.6, Math.random() * 1.5);
+        group.add(mesh);
+      }
+      group.position.set(
+        (Math.random() - 0.5) * 90,
+        Math.random() * 25 - 6,
+        -Math.random() * 90 + 10
+      );
+      scene.add(group);
+    }
+
+    // --- 로블록스 스타일 아바타 ---
+    function createAvatar() {
+      const root = new THREE.Group();
+      const matYellow = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
+      const matBlue = new THREE.MeshLambertMaterial({ color: 0x2563eb });
+      const matGreen = new THREE.MeshLambertMaterial({ color: 0x16a34a });
+
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.7, 0.7), matYellow);
+      head.position.y = 2.05;
+      head.castShadow = true;
+
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.0, 0.5), matBlue);
+      torso.position.y = 1.2;
+      torso.castShadow = true;
+
+      const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.9, 0.35), matYellow);
+      leftArm.position.set(-0.65, 1.25, 0);
+      leftArm.castShadow = true;
+
+      const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.9, 0.35), matYellow);
+      rightArm.position.set(0.65, 1.25, 0);
+      rightArm.castShadow = true;
+
+      const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.8, 0.4), matGreen);
+      leftLeg.position.set(-0.23, 0.4, 0);
+      leftLeg.castShadow = true;
+
+      const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.8, 0.4), matGreen);
+      rightLeg.position.set(0.23, 0.4, 0);
+      rightLeg.castShadow = true;
+
+      root.add(head, torso, leftArm, rightArm, leftLeg, rightLeg);
+      root.userData = { leftArm, rightArm, leftLeg, rightLeg };
+      return root;
+    }
+
+    const playerMesh = createAvatar();
+    scene.add(playerMesh);
+
+    // --- 플랫폼 & 스테이지 생성 ---
+    const platforms = [];
+    const checkpoints = [];
+    let goalCrown = null;
+
+    function addPlatform({ x, y, z, w, h = 1, d, color, type = 'normal', stage = 1, moveAxis = 'x', moveAmp = 0, moveSpeed = 1 }) {
+      const mat = new THREE.MeshLambertMaterial({ color });
+      if (type === 'lava') {
+        mat.emissive = new THREE.Color(0xdc2626);
+        mat.emissiveIntensity = 0.45;
+      } else if (type === 'bounce') {
+        mat.emissive = new THREE.Color(0x22c55e);
+        mat.emissiveIntensity = 0.35;
+      }
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      mesh.position.set(x, y, z);
+      mesh.receiveShadow = true;
+      mesh.castShadow = true;
+      scene.add(mesh);
+
+      const p = { mesh, baseX: x, baseY: y, baseZ: z, w, h, d, type, stage, moveAxis, moveAmp, moveSpeed, dx: 0, dz: 0 };
+      platforms.push(p);
+
+      if (type === 'checkpoint') {
+        checkpoints.push(p);
+      }
+      return p;
+    }
+
+    // 스테이지 1: 무지개 발판
+    addPlatform({ x: 0, y: 0, z: 0, w: 6, h: 1, d: 6, color: 0xf8fafc, type: 'checkpoint', stage: 1 });
+    addPlatform({ x: 0, y: 0.4, z: -6, w: 4, d: 4, color: 0xef4444, stage: 1 });
+    addPlatform({ x: 0, y: 0.9, z: -12, w: 4, d: 4, color: 0xf97316, stage: 1 });
+    addPlatform({ x: 0, y: 1.4, z: -18, w: 4, d: 4, color: 0xfacc15, stage: 1 });
+
+    // 스테이지 2: 용암 킬브릭 구간
+    addPlatform({ x: 0, y: 1.8, z: -25, w: 6, d: 5, color: 0x94a3b8, type: 'checkpoint', stage: 2 });
+    addPlatform({ x: 0, y: 1.8, z: -34, w: 6, d: 13, color: 0x38bdf8, stage: 2 });
+    addPlatform({ x: 0, y: 2.4, z: -30.5, w: 6.1, h: 0.5, d: 1.6, color: 0xef4444, type: 'lava', stage: 2 });
+    addPlatform({ x: 0, y: 2.4, z: -34.5, w: 6.1, h: 0.5, d: 1.6, color: 0xef4444, type: 'lava', stage: 2 });
+    addPlatform({ x: 0, y: 2.4, z: -38.5, w: 6.1, h: 0.5, d: 1.6, color: 0xef4444, type: 'lava', stage: 2 });
+
+    // 스테이지 3: 움직이는 발판
+    addPlatform({ x: 0, y: 2.2, z: -45, w: 6, d: 5, color: 0x94a3b8, type: 'checkpoint', stage: 3 });
+    addPlatform({ x: 0, y: 2.6, z: -51, w: 4, d: 3.5, color: 0xa855f7, type: 'moving', stage: 3, moveAxis: 'x', moveAmp: 4.5, moveSpeed: 1.4 });
+    addPlatform({ x: 0, y: 3.2, z: -57, w: 4, d: 3.5, color: 0xec4899, type: 'moving', stage: 3, moveAxis: 'x', moveAmp: -4.5, moveSpeed: 1.7 });
+
+    // 스테이지 4: 네온 점프 패드
+    addPlatform({ x: 0, y: 3.5, z: -63, w: 6, d: 5, color: 0x94a3b8, type: 'checkpoint', stage: 4 });
+    addPlatform({ x: 0, y: 4.1, z: -64, w: 2.5, h: 0.4, d: 2.5, color: 0x22c55e, type: 'bounce', stage: 4 });
+    addPlatform({ x: 0, y: 8.5, z: -72, w: 5, d: 5, color: 0x3b82f6, stage: 4 });
+    addPlatform({ x: 0, y: 9.1, z: -73, w: 2.5, h: 0.4, d: 2.5, color: 0x22c55e, type: 'bounce', stage: 4 });
+
+    // 스테이지 5: 정상 & 황금 왕관
+    addPlatform({ x: 0, y: 13.5, z: -82, w: 7, d: 7, color: 0xfde047, type: 'checkpoint', stage: 5 });
+    const crownGroup = new THREE.Group();
+    const crownMat = new THREE.MeshLambertMaterial({ color: 0xfacc15, emissive: 0xd97706, emissiveIntensity: 0.4 });
+    const crownBase = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 0.9, 0.9, 6), crownMat);
+    crownGroup.add(crownBase);
+    crownGroup.position.set(0, 15.8, -82);
+    scene.add(crownGroup);
+    goalCrown = crownGroup;
+
+    // --- 게임 상태 & 조작 ---
+    const state = {
+      started: false,
+      won: false,
+      stage: 1,
+      deaths: 0,
+      startTime: 0,
+      spawn: new THREE.Vector3(0, 2, 0),
+      pos: new THREE.Vector3(0, 2, 0),
+      vel: new THREE.Vector3(0, 0, 0),
+      onGround: false,
+      coyoteTimer: 0,
+      jumpBuffer: 0,
+      yaw: 0,
+      pitch: 0.35
+    };
+
+    const keys = {};
+    window.addEventListener('keydown', (e) => {
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+      keys[e.code] = true;
+      if (e.code === 'Space') state.jumpBuffer = 0.14;
+    });
+    window.addEventListener('keyup', (e) => (keys[e.code] = false));
+
+    // 모바일 버튼
+    document.querySelectorAll('[data-key]').forEach((btn) => {
+      const code = btn.dataset.key;
+      const down = (e) => {
+        e.preventDefault();
+        keys[code] = true;
+        if (code === 'Space') state.jumpBuffer = 0.14;
+      };
+      const up = (e) => {
+        e.preventDefault();
+        keys[code] = false;
+      };
+      btn.addEventListener('touchstart', down, { passive: false });
+      btn.addEventListener('touchend', up, { passive: false });
+      btn.addEventListener('mousedown', down);
+      btn.addEventListener('mouseup', up);
+    });
+
+    // 카메라 마우스/터치 드래그 회전
+    let dragging = false;
+    let lastX = 0, lastY = 0;
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      lastX = e.clientX;
+      lastY = e.clientY;
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      state.yaw -= (e.clientX - lastX) * 0.006;
+      state.pitch = Math.max(0.1, Math.min(1.1, state.pitch + (e.clientY - lastY) * 0.005));
+      lastX = e.clientX;
+      lastY = e.clientY;
+    });
+    window.addEventListener('pointerup', () => (dragging = false));
+
+    // UI 연결
+    const overlay = document.getElementById('overlay');
+    const stageBadge = document.getElementById('stage-badge');
+    const deathBadge = document.getElementById('death-badge');
+    const timeBadge = document.getElementById('time-badge');
+    const toast = document.getElementById('toast');
+
+    function showToast(msg) {
+      toast.textContent = msg;
+      toast.classList.add('show');
+      setTimeout(() => toast.classList.remove('show'), 1400);
+    }
+
+    function respawn(countDeath = true) {
+      if (countDeath) {
+        state.deaths++;
+        deathBadge.textContent = `실수: ${state.deaths}`;
+        sfx.oof();
+      }
+      state.pos.copy(state.spawn);
+      state.vel.set(0, 0, 0);
+    }
+
+    function resetGame() {
+      state.stage = 1;
+      state.deaths = 0;
+      state.won = false;
+      state.spawn.set(0, 2, 0);
+      state.startTime = performance.now();
+      stageBadge.textContent = '스테이지 1 / 5';
+      deathBadge.textContent = '실수: 0';
+      checkpoints.forEach((c, idx) => {
+        if (idx > 0 && c.stage < 5) c.mesh.material.color.setHex(0x94a3b8);
+      });
+      respawn(false);
+    }
+
+    document.getElementById('start-btn').addEventListener('click', () => {
+      overlay.style.display = 'none';
+      state.started = true;
+      resetGame();
+    });
+    document.getElementById('reset-btn').addEventListener('click', resetGame);
+    document.getElementById('mute-btn').addEventListener('click', (e) => {
+      muted = !muted;
+      e.target.textContent = muted ? '🔇 소리 OFF' : '🔊 소리 ON';
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // --- 메인 루프 ---
+    const clock = new THREE.Clock();
+    let elapsedTotal = 0;
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      elapsedTotal += dt;
+
+      // 움직이는 발판 & 왕관 회전
+      for (const p of platforms) {
+        if (p.type === 'moving') {
+          const prevX = p.mesh.position.x;
+          p.mesh.position.x = p.baseX + Math.sin(elapsedTotal * p.moveSpeed) * p.moveAmp;
+          p.dx = p.mesh.position.x - prevX;
+        }
+      }
+      if (goalCrown) {
+        goalCrown.rotation.y += dt * 2.2;
+        goalCrown.position.y = 15.8 + Math.sin(elapsedTotal * 3) * 0.25;
+      }
+
+      if (state.started && !state.won) {
+        // 타이머
+        const sec = Math.floor((performance.now() - state.startTime) / 1000);
+        timeBadge.textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+
+        // 이동 입력
+        let forward = 0, right = 0;
+        if (keys['KeyW'] || keys['ArrowUp']) forward += 1;
+        if (keys['KeyS'] || keys['ArrowDown']) forward -= 1;
+        if (keys['KeyD'] || keys['ArrowRight']) right += 1;
+        if (keys['KeyA'] || keys['ArrowLeft']) right -= 1;
+
+        const speed = 9.5;
+        const sinY = Math.sin(state.yaw);
+        const cosY = Math.cos(state.yaw);
+        let moveX = -sinY * forward + cosY * right;
+        let moveZ = -cosY * forward - sinY * right;
+        const len = Math.hypot(moveX, moveZ);
+        if (len > 0) {
+          moveX = (moveX / len) * speed;
+          moveZ = (moveZ / len) * speed;
+          playerMesh.rotation.y = Math.atan2(moveX, moveZ);
+        }
+
+        state.vel.x = moveX;
+        state.vel.z = moveZ;
+        state.vel.y -= 28 * dt; // 중력
+
+        // 코요테 타임 & 점프 버퍼
+        if (state.onGround) state.coyoteTimer = 0.12;
+        else state.coyoteTimer -= dt;
+        if (state.jumpBuffer > 0) state.jumpBuffer -= dt;
+
+        if (state.jumpBuffer > 0 && state.coyoteTimer > 0) {
+          state.vel.y = 11.8;
+          state.onGround = false;
+          state.coyoteTimer = 0;
+          state.jumpBuffer = 0;
+          sfx.jump();
+        }
+
+        const prevY = state.pos.y;
+        state.pos.x += state.vel.x * dt;
+        state.pos.z += state.vel.z * dt;
+        state.pos.y += state.vel.y * dt;
+
+        // 충돌 판정
+        state.onGround = false;
+        const halfR = 0.4;
+        for (const p of platforms) {
+          const px = p.mesh.position.x;
+          const py = p.mesh.position.y;
+          const pz = p.mesh.position.z;
+          const top = py + p.h / 2;
+          const hitXZ =
+            state.pos.x + halfR > px - p.w / 2 &&
+            state.pos.x - halfR < px + p.w / 2 &&
+            state.pos.z + halfR > pz - p
